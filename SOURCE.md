@@ -1,138 +1,86 @@
-# Data Source Proposals
+# Open-Meteo Marine: wave forecasts for Waimea Bay, Hawaii
 
 **Team:** Liam Shaar, Ori Gat
 **Repository:** https://github.com/liamshaar/it_project_liam_ori
+**Data:** Open-Meteo.com, licensed under CC BY 4.0
 
----
+## 1. Data source
 
-## Proposal 1 (preferred): Open-Meteo Marine - wave forecast for Waimea Bay, Hawaii
+| | |
+|---|---|
+| Name | Open-Meteo Marine Weather API |
+| URL | https://marine-api.open-meteo.com/v1/marine?latitude=21.67&longitude=-158.12&current=wave_height,wave_direction,wave_period&hourly=wave_height&forecast_days=3 |
+| Documentation | https://open-meteo.com/en/docs/marine-weather-api |
+| Data format | JSON |
+| API key / username | Not required |
+| License | Data under CC BY 4.0 (credit to Open-Meteo required). The free API is for non-commercial use only: fewer than 10,000 calls per day, 5,000 per hour and 600 per minute. |
+| Sampling frequency | Once per hour (24 samples per day) |
 
-**Summary.** Surf forecasts are published continuously and replaced by the next model run; the forecast as it was issued 1, 3 or 5 days ahead is not kept. We want to store the wave forecast for Waimea Bay (North Shore, Oahu) and later compare it with measurements from NOAA buoy 51201, to answer: *how accurate are wave forecasts several days ahead, and are they worse during big swells?*
+## 2. What we collect
 
-**Content.** Current significant wave height (m), wave direction (degrees) and wave period (s), plus an hourly wave-height forecast for the next 3 days, for one coordinate.
+Each sample is one request for one point at Waimea Bay (North Shore, Oahu). It returns:
 
-**URL.** `https://marine-api.open-meteo.com/v1/marine?latitude=21.67&longitude=-158.12&current=wave_height,wave_direction,wave_period&hourly=wave_height&forecast_days=3`
-Docs: https://open-meteo.com/en/docs/marine-weather-api
+- The **current** wave conditions: height, direction and period. These are updated every 15 minutes.
+- An **hourly forecast** of wave height for 72 hours: from 00:00 (UTC) of the sample's day, 3 days ahead.
 
-**Update frequency.** "Current" values use a 15-minute interval (900 s); the underlying wave models are re-run several times a day. Planned sampling: every hour.
+Every new model run overwrites the old forecast, so the forecast as it was issued is lost unless we save it. Because we sample every hour, each future hour is forecast many times, each time from further away. The "current" values tell us what the wave height turned out to be. Together, this lets us ask: **how accurate are wave forecasts several days ahead, and are they worse during big swells?**
 
-**Expected sample size.** 2211 bytes per request; hourly sampling over ~70 days is about 4 MB in total.
+All times are in UTC. The raw file names use UTC too: `raw/2026-11-20/1048.json` was taken at 10:48 UTC.
 
-**API key / password.** None. Free for non-commercial use.
+## 3. Schema (dataset.csv)
 
-**Why the data disappears.** Each new model run replaces the previous forecast. Buoy measurements are archived by NOAA, but the forecast as issued at a given time is not. We will verify which forecast horizons Open-Meteo archives and build the question around what is not archived.
+One row per sample per forecast hour, so each sample becomes 72 rows.
 
-**Limitations.** The forecast is model-based (not a measurement); a buoy source will be needed later as "ground truth", and buoys can have outages.
+| Column | Content | Units / format |
+|---|---|---|
+| sample_time_utc | When we took the sample (from the folder and file name) | YYYY-MM-DDTHH:MM, UTC |
+| current_time_utc | Time of the "current" values | YYYY-MM-DDTHH:MM, UTC |
+| current_wave_height_m | Wave height now | meters |
+| current_wave_direction_deg | Wave direction now | degrees (0-360, 0 = north) |
+| current_wave_period_s | Time between waves now | seconds |
+| forecast_time_utc | The hour the forecast is for | YYYY-MM-DDTHH:MM, UTC |
+| lead_time_h | How many hours ahead the forecast is (forecast hour minus the sample's hour). Negative means an hour that already passed that day. | hours (integer) |
+| forecast_wave_height_m | Forecast wave height for that hour | meters |
 
-**Data sample** (excerpt, first 3 hourly values, collected 2026-11-08):
+Example rows (from `raw/2026-11-18/1117.json`):
 
-```json
-{
-  "latitude": 21.708336,
-  "longitude": -158.20833,
-  "generationtime_ms": 0.2522468566894531,
-  "utc_offset_seconds": 0,
-  "timezone": "GMT",
-  "timezone_abbreviation": "GMT",
-  "elevation": 0.0,
-  "current_units": {
-    "time": "iso8601",
-    "interval": "seconds",
-    "wave_height": "m",
-    "wave_direction": "°",
-    "wave_period": "s"
-  },
-  "current": {
-    "time": "2026-11-08T12:30",
-    "interval": 900,
-    "wave_height": 2.54,
-    "wave_direction": 4,
-    "wave_period": 10.1
-  },
-  "hourly_units": {
-    "time": "iso8601",
-    "wave_height": "m"
-  },
-  "hourly": {
-    "time": [
-      "2026-11-08T00:00",
-      "2026-11-08T01:00",
-      "2026-11-08T02:00"
-    ],
-    "wave_height": [
-      2.14,
-      2.16,
-      2.16
-    ]
-  }
-}
-```
+    sample_time_utc,current_time_utc,current_wave_height_m,current_wave_direction_deg,current_wave_period_s,forecast_time_utc,lead_time_h,forecast_wave_height_m
+    2026-11-18T11:17,2026-11-18T11:15,1.94,48,8.8,2026-11-18T08:00,-3,1.98
+    2026-11-18T11:17,2026-11-18T11:15,1.94,48,8.8,2026-11-18T09:00,-2,1.96
 
----
+## 4. Why these columns
 
-## Proposal 2: OpenRouter - LLM providers, price vs. reliability
+**Kept:** everything that changes between samples, plus what we need to measure forecast error: when the forecast was made, which hour it is for, how far ahead it was, the forecast height and the actual height. We also keep wave direction and period, because they describe the type of swell. With them we can check whether forecasts are worse for big or long-period swells.
 
-**Summary.** The same open-weight LLM (e.g. Llama 3.3 70B) is served by many competing inference providers, each with its own price and reliability. OpenRouter aggregates them and publishes, per model and per provider, the current price and rolling uptime statistics. We want to track these over the semester to answer: *how much can be saved on the same model by choosing the right provider, and what does that saving cost in reliability?*
+**Not kept:**
+- `latitude`, `longitude`, `elevation`: always the same. The API moves our point to the nearest grid point (21.708, -158.208).
+- `timezone`, `timezone_abbreviation`, `utc_offset_seconds`: always GMT / 0.
+- `generationtime_ms`: how long the server took to answer. It says nothing about the waves.
+- `current_units`, `hourly_units`: always m, °, s. We write the units once, in the column names and in this file.
+- `current.interval`: always 900 seconds.
 
-**Content.** For each tracked model, a list of provider endpoints with: provider name, status, price per prompt/completion token, uptime over the last 5 minutes / 30 minutes / 1 day, and (when available) latency and throughput percentiles over the last 30 minutes.
+**Missing:** the "current" values are still the model's estimate, not a real measurement. Later we may add measurements from NOAA buoy 51201 as the "ground truth".
 
-**URL.** `https://openrouter.ai/api/v1/models/{author}/{slug}/endpoints`
-Example: `https://openrouter.ai/api/v1/models/meta-llama/llama-3.3-70b-instruct/endpoints`
-Docs: https://openrouter.ai/docs/api/api-reference/endpoints/list-all-endpoints-for-a-model
+## 5. Translation table
 
-**Update frequency.** Near real-time: uptime is computed over rolling 5-minute, 30-minute and 1-day windows. Prices and the list of providers change occasionally. Planned sampling: every 30 minutes, for 3-5 popular models.
+| Field in the source (JSON) | Column in the schema |
+|---|---|
+| folder and file name (`raw/YYYY-mm-dd/HHMM.json`) | sample_time_utc |
+| `current.time` | current_time_utc |
+| `current.wave_height` | current_wave_height_m |
+| `current.wave_direction` | current_wave_direction_deg |
+| `current.wave_period` | current_wave_period_s |
+| `hourly.time[i]` | forecast_time_utc |
+| computed: `hourly.time[i]` minus the sample's hour | lead_time_h |
+| `hourly.wave_height[i]` | forecast_wave_height_m |
 
-**Expected sample size.** 9348 bytes per request (one model). For 3-5 models every 30 minutes over ~70 days this is roughly 100-200 MB of raw JSON, well under 500 MB after gzip compression.
+## 6. Expected size
 
-**API key / password.** Not required for prices and uptime (verified with curl). Latency and throughput fields were returned as `null` without authentication; they may require a free OpenRouter account key. If used, the key will be stored outside the repository with `chmod 600`.
+Assumption: about 70 days of collection in the semester, one sample per hour, so 24 x 70 = **1,680 samples**.
 
-**Why the data disappears.** Uptime values are rolling windows and prices are overwritten when they change. We did not find a downloadable per-provider history, so a missed sample is lost.
+- **raw/ folder:** each sample is 2,212 bytes (measured on our 4 samples: 2,211-2,212 bytes). 1,680 x 2,212 bytes = about **3.7 MB** of data. On the disk it takes more, about **7 MB**: each small file uses at least one 4 KB block, and there are 70 date folders.
+- **dataset.csv:** 72 rows per sample, so 1,680 x 72 = 120,960 rows. A row is about 71 bytes (measured on rows built from our samples), so about **8.6 MB**. The CSV is bigger than the raw data because the "current" values repeat in all 72 rows, and each row has two timestamps.
 
-**Limitations.** Many providers report 100% uptime most of the time and prices change rarely, so variation between samples depends on tracking several popular models with many providers.
+## 7. Use of AI
 
-**Data sample** (excerpt, first 2 providers, collected 2026-11-08):
-
-```json
-{
-  "id": "meta-llama/llama-3.3-70b-instruct",
-  "endpoints_total": 9,
-  "endpoints": [
-    {
-      "provider_name": "DeepInfra",
-      "status": 0,
-      "pricing": {
-        "prompt": "0.0000001",
-        "completion": "0.00000032",
-        "discount": 0
-      },
-      "uptime_last_5m": 100,
-      "uptime_last_30m": 100,
-      "uptime_last_1d": 98.95031490552833,
-      "latency_last_30m": null,
-      "throughput_last_30m": null
-    },
-    {
-      "provider_name": "AkashML",
-      "status": 0,
-      "pricing": {
-        "prompt": "0.0000002",
-        "completion": "0.00000052",
-        "input_cache_read": "0.0000001",
-        "discount": 0
-      },
-      "uptime_last_5m": 100,
-      "uptime_last_30m": 100,
-      "uptime_last_1d": 100,
-      "latency_last_30m": null,
-      "throughput_last_30m": null
-    }
-  ]
-}
-```
-
----
-
-## Ranking
-
-1. **Open-Meteo Marine (preferred)** - a reliable, well-documented, keyless source on a topic we care about (surfing), with a natural forecast-vs-reality pairing (NOAA buoy 51201 at Waimea Bay) for the later stages of the project.
-2. **OpenRouter** - highly relevant to the current AI industry, but prices change rarely and most providers report 100% uptime, so the data may vary less between samples.
+This file was written with help from Claude. Our first prompt:We got an assignment in our IT course, and I'd like your help understanding what I need to do step-by-step. I'm going to start working on it myself and send you screenshots along the way—I'd like you to act as a sort of teaching assistant (TA) to help me see if I'm on the right track or not.
