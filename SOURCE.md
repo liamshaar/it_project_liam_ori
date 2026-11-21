@@ -23,11 +23,13 @@ Each sample is one request for one point at Waimea Bay (North Shore, Oahu). It r
 - The **current** wave conditions: height, direction and period. These are updated every 15 minutes.
 - An **hourly forecast** of wave height for 72 hours: from 00:00 (UTC) of the sample's day, 3 days ahead.
 
-Every new model run overwrites the old forecast, so the forecast as it was issued is lost unless we save it. Because we sample every hour, each future hour is forecast many times, each time from further away. The "current" values tell us what the wave height turned out to be. Together, this lets us ask: **how accurate are wave forecasts several days ahead, and are they worse during big swells?**
+Every new model run overwrites the old forecast, so the forecast as it was issued is lost unless we save it. Because we sample every hour, each future hour is forecast many times, each time from further away.
+
+The core of the project is comparing these saved forecasts with **reality**: the real wave measurements of NOAA buoy 51201 at Waimea Bay. Following the course timeline, the buoy will be added as our second source in week 7. Until then, the "current" values (the model's own estimate of the waves now) give a first point of comparison. Together, this lets us ask: **how accurate are wave forecasts several days ahead, and are they worse during big swells?**
 
 All times are in UTC. The raw file names use UTC too: `raw/2026-11-20/1048.json` was taken at 10:48 UTC.
 
-## 3. Schema (dataset.csv)
+## 3. Schema (data/dataset.csv)
 
 One row per sample per forecast hour, so each sample becomes 72 rows.
 
@@ -50,7 +52,7 @@ Example rows (from `raw/2026-11-18/1117.json`):
 
 ## 4. Why these columns
 
-**Kept:** everything that changes between samples, plus what we need to measure forecast error: when the forecast was made, which hour it is for, how far ahead it was, the forecast height and the actual height. We also keep wave direction and period, because they describe the type of swell. With them we can check whether forecasts are worse for big or long-period swells.
+**Kept:** everything that changes between samples, plus what we need to measure forecast error: when the forecast was made, which hour it is for, how far ahead it was, the forecast height and the current height (and, from week 7, the buoy's measured height). We also keep wave direction and period, because they describe the type of swell. With them we can check whether forecasts are worse for big or long-period swells.
 
 **Not kept:**
 - `latitude`, `longitude`, `elevation`: always the same. The API moves our point to the nearest grid point (21.708, -158.208).
@@ -59,7 +61,9 @@ Example rows (from `raw/2026-11-18/1117.json`):
 - `current_units`, `hourly_units`: always m, °, s. We write the units once, in the column names and in this file.
 - `current.interval`: always 900 seconds.
 
-**Missing:** the "current" values are still the model's estimate, not a real measurement. Later we may add measurements from NOAA buoy 51201 as the "ground truth".
+**Missing (planned for week 7):** real measurements. The "current" values are still the model's estimate, not a measurement. The comparison with NOAA buoy 51201 at Waimea Bay is the main goal of the project, and its columns will be added to this schema when the buoy is added as our second source.
+
+**Limitations:** the free API has no uptime guarantee, so some hourly samples may be missing; the forecast covers one grid point only; and the hourly forecast also includes hours earlier on the same day (negative lead time).
 
 ## 5. Translation table
 
@@ -76,11 +80,11 @@ Example rows (from `raw/2026-11-18/1117.json`):
 
 ## 6. Expected size
 
-Assumption: about 70 days of collection in the semester, one sample per hour, so 24 x 70 = **1,680 samples**.
+Assumption: about 70 days of automatic collection (with `cron`, from the coming weeks until the end of the semester), one sample per hour, so 24 x 70 = **1,680 samples**.
 
 - **raw/ folder:** each sample is 2,212 bytes (measured on our 4 samples: 2,211-2,212 bytes). 1,680 x 2,212 bytes = about **3.7 MB** of data. On the disk it takes more, about **7 MB**: each small file uses at least one 4 KB block, and there are 70 date folders.
 - **dataset.csv:** 72 rows per sample, so 1,680 x 72 = 120,960 rows. A row is about 71 bytes (measured on rows built from our samples), so about **8.6 MB**. The CSV is bigger than the raw data because the "current" values repeat in all 72 rows, and each row has two timestamps.
 
 ## 7. Use of AI
 
-This file was written with help from Claude. Our first prompt:We got an assignment in our IT course, and I'd like your help understanding what I need to do step-by-step. I'm going to start working on it myself and send you screenshots along the way—I'd like you to act as a sort of teaching assistant (TA) to help me see if I'm on the right track or not.
+This file was written with help from Claude. Our first prompt: We got an assignment in our IT course, and I'd like your help understanding what I need to do step-by-step. I'm going to start working on it myself and send you screenshots along the way—I'd like you to act as a sort of teaching assistant (TA) to help me see if I'm on the right track or not.
